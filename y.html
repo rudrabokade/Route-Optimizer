@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Map Route Planner — Real World</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Interactive real-world map route planner with Dijkstra, Prim and Kruskal algorithms on OpenStreetMap.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg:#0a0f16; --bg2:#0e1520; --bg3:#131c2a; --bg4:#182436;
+    --border:rgba(56,189,248,0.10); --border2:rgba(56,189,248,0.20); --border3:rgba(56,189,248,0.35);
+    --sky:#38bdf8; --sky2:#7dd3fc; --emerald:#34d399; --amber:#fbbf24; --rose:#fb7185; --violet:#a78bfa;
+    --text:#e2e8f0; --text2:#94a3b8; --text3:#475569;
+    --mono:'JetBrains Mono',monospace; --sans:'Inter',system-ui,sans-serif;
+    --radius:8px; --shadow:0 4px 24px rgba(0,0,0,0.4);
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  body{display:grid;grid-template-columns:310px 1fr;height:100vh;font-family:var(--sans);background:var(--bg);color:var(--text);overflow:hidden}
+
+  ::-webkit-scrollbar{width:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:10px}
+
+  /* ── PANEL ── */
+  #panel{background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;height:100vh;overflow:hidden}
+  .panel-header{padding:1rem 1.25rem;border-bottom:1px solid var(--border);background:linear-gradient(135deg,rgba(56,189,248,0.05),rgba(52,211,153,0.03));flex-shrink:0}
+  .panel-header h1{font-size:1.05rem;font-weight:800;background:linear-gradient(135deg,var(--sky),var(--emerald));-webkit-background-clip:text;-webkit-text-fill-color:transparent;letter-spacing:-0.02em}
+  .panel-header p{font-size:.65rem;color:var(--text3);margin-top:.15rem;font-weight:500;letter-spacing:.04em;text-transform:uppercase}
+  .panel-body{padding:.85rem 1.25rem;flex:1;overflow-y:auto;min-height:0;font-size:.82rem;line-height:1.55}
+
+  .section{margin-bottom:1rem}
+  .section-title{font-size:.62rem;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:.5rem;display:flex;align-items:center;gap:.35rem}
+  .section-title::before{content:'';display:inline-block;width:3px;height:11px;background:linear-gradient(180deg,var(--sky),var(--emerald));border-radius:2px}
+  .sep{margin:.7rem 0;border:none;border-top:1px solid var(--border)}
+
+  /* Mode buttons */
+  .mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:.35rem}
+  .mode-btn{font-family:var(--sans);font-size:.68rem;font-weight:600;padding:.5rem .4rem;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text2);cursor:pointer;transition:all .2s;text-align:center}
+  .mode-btn:hover{background:var(--bg4);border-color:var(--border3);color:var(--text)}
+  .mode-btn.active{background:linear-gradient(135deg,rgba(56,189,248,0.12),rgba(52,211,153,0.08));border-color:var(--sky);color:var(--sky)}
+  .mode-btn .mi{display:block;font-size:1rem;margin-bottom:.15rem}
+
+  /* Inputs */
+  .input-group{display:flex;gap:.35rem;align-items:center;margin-bottom:.4rem}
+  .input-group label{font-size:.68rem;color:var(--text2);white-space:nowrap;min-width:36px}
+  input[type="text"],input[type="number"],select{font-family:var(--mono);font-size:.72rem;padding:.4rem .55rem;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);outline:none;transition:border-color .2s;width:100%}
+  input:focus,select:focus{border-color:var(--sky);box-shadow:0 0 0 2px rgba(56,189,248,0.1)}
+  select{cursor:pointer}
+
+  /* Buttons */
+  .btn{font-family:var(--sans);font-size:.68rem;font-weight:600;padding:.45rem .75rem;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text2);cursor:pointer;transition:all .2s;white-space:nowrap}
+  .btn:hover:not(:disabled){background:var(--bg4);border-color:var(--border3);color:var(--text);transform:translateY(-1px)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-primary{background:linear-gradient(135deg,var(--sky),#2563eb);border-color:var(--sky);color:#fff;box-shadow:0 2px 12px rgba(56,189,248,0.2)}
+  .btn-primary:hover:not(:disabled){background:linear-gradient(135deg,var(--sky2),var(--sky));box-shadow:0 4px 20px rgba(56,189,248,0.3)}
+  .btn-danger{border-color:rgba(251,113,133,0.3);color:var(--rose)}
+  .btn-danger:hover:not(:disabled){background:rgba(251,113,133,0.1);border-color:var(--rose)}
+  .btn-row{display:flex;gap:.35rem;flex-wrap:wrap}
+
+  /* Stats */
+  .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+  .stat-card{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:.5rem .65rem}
+  .stat-card .sl{font-size:.58rem;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em}
+  .stat-card .sv{font-family:var(--mono);font-size:.9rem;font-weight:700;color:var(--sky);margin-top:.1rem}
+  .stat-card .sv.em{color:var(--emerald)} .stat-card .sv.am{color:var(--amber)}
+
+  /* Edge list */
+  .edge-list{max-height:140px;overflow-y:auto;margin-top:.3rem}
+  .edge-item{display:flex;align-items:center;justify-content:space-between;padding:.3rem .45rem;background:var(--bg3);border:1px solid var(--border);border-radius:5px;margin-bottom:.25rem;font-size:.68rem;transition:all .15s}
+  .edge-item:hover{border-color:var(--border3);background:var(--bg4)}
+  .edge-item .en{font-weight:600;color:var(--text)} .edge-item .ew{font-family:var(--mono);font-weight:500;color:var(--amber);font-size:.65rem;margin-left:.3rem}
+  .edge-item .ed{background:none;border:none;color:var(--text3);cursor:pointer;font-size:.8rem;padding:0 .15rem;transition:color .15s}
+  .edge-item .ed:hover{color:var(--rose)}
+
+  /* Log */
+  .log{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);max-height:170px;overflow-y:auto;padding:.5rem;font-family:var(--mono);font-size:.64rem;color:var(--text3);line-height:1.7}
+  .log .lg-step{color:var(--sky)} .log .lg-add{color:var(--emerald)} .log .lg-skip{color:#555}
+  .log .lg-done{color:var(--amber);font-weight:600} .log .lg-path{color:var(--violet)}
+
+  /* ── MAP ── */
+  #map-wrap{position:relative;overflow:hidden}
+  #map{width:100%;height:100%;z-index:1}
+
+  /* Leaflet overrides for dark theme */
+  .leaflet-container{background:#0e1520;font-family:var(--sans)}
+  .leaflet-control-zoom a{background:var(--bg3)!important;color:var(--text)!important;border-color:var(--border2)!important}
+  .leaflet-control-zoom a:hover{background:var(--bg4)!important}
+  .leaflet-control-attribution{background:rgba(14,21,32,0.7)!important;color:var(--text3)!important;font-size:9px!important}
+  .leaflet-control-attribution a{color:var(--sky)!important}
+
+  /* Map toolbar */
+  #map-toolbar{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;gap:.35rem;background:rgba(14,21,32,0.88);backdrop-filter:blur(12px);border:1px solid var(--border2);border-radius:10px;padding:.35rem .5rem;box-shadow:var(--shadow)}
+  .tb{font-family:var(--sans);font-size:.65rem;font-weight:600;padding:.35rem .6rem;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text2);cursor:pointer;transition:all .15s;display:flex;align-items:center;gap:.25rem}
+  .tb:hover{background:rgba(255,255,255,0.05);color:var(--text)}
+  .tb.active{background:rgba(56,189,248,0.12);color:var(--sky);border-color:rgba(56,189,248,0.3)}
+  .tb-sep{width:1px;background:var(--border2);margin:0 .15rem}
+
+  /* Status bar */
+  #status-bar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:1000;background:rgba(14,21,32,0.88);backdrop-filter:blur(12px);border:1px solid var(--border2);border-radius:8px;padding:.35rem .85rem;font-size:.65rem;font-weight:500;color:var(--text2);box-shadow:var(--shadow);white-space:nowrap;display:flex;align-items:center;gap:.8rem}
+  #status-bar .hint{color:var(--text3);font-size:.58rem}
+
+  /* Tile selector */
+  #tile-selector{position:absolute;top:12px;right:12px;z-index:1000;display:flex;gap:0;border-radius:8px;overflow:hidden;border:1px solid var(--border2);box-shadow:var(--shadow)}
+  .tile-btn{font-family:var(--sans);font-size:.6rem;font-weight:600;padding:.4rem .65rem;border:none;background:rgba(14,21,32,0.88);color:var(--text2);cursor:pointer;transition:all .15s;backdrop-filter:blur(8px)}
+  .tile-btn:hover{color:var(--text)}
+  .tile-btn.active{background:rgba(56,189,248,0.15);color:var(--sky)}
+  .tile-btn+.tile-btn{border-left:1px solid var(--border2)}
+
+  /* Custom popup for weight */
+  .weight-popup,.name-popup{position:absolute;z-index:2000;background:var(--bg3);border-radius:10px;padding:.9rem;box-shadow:0 8px 40px rgba(0,0,0,0.6);display:none;min-width:210px}
+  .weight-popup{border:1px solid var(--sky)} .name-popup{border:1px solid var(--emerald)}
+  .weight-popup h3{font-size:.72rem;font-weight:700;color:var(--sky);margin-bottom:.5rem}
+  .name-popup h3{font-size:.72rem;font-weight:700;color:var(--emerald);margin-bottom:.5rem}
+  .popup-row{display:flex;gap:.35rem;margin-top:.4rem}
+
+  /* Custom markers */
+  .custom-pin{position:relative;width:28px;height:36px}
+  .pin-body{width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);position:absolute;top:0;left:0;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,0.4)}
+  .pin-body::after{content:'';width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,0.85);position:absolute;transform:rotate(45deg)}
+  .pin-default .pin-body{background:linear-gradient(135deg,#38bdf8,#1a6fb8)}
+  .pin-start .pin-body{background:linear-gradient(135deg,#34d399,#107050)}
+  .pin-end .pin-body{background:linear-gradient(135deg,#fb7185,#a03050)}
+  .pin-path .pin-body{background:linear-gradient(135deg,#fbbf24,#8a6510)}
+  .pin-selected .pin-body{background:linear-gradient(135deg,#a78bfa,#5a3fa0);box-shadow:0 0 16px rgba(167,139,250,0.4)}
+  .pin-label{position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);font-family:var(--sans);font-size:10px;font-weight:700;color:#fff;white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,0.8),0 0 8px rgba(0,0,0,0.5);pointer-events:none}
+  .pin-pulse{position:absolute;top:-4px;left:-4px;width:36px;height:36px;border-radius:50%;border:2px solid;animation:pulse-ring 1.5s infinite}
+  .pin-start .pin-pulse{border-color:rgba(52,211,153,0.5)}
+  .pin-end .pin-pulse{border-color:rgba(251,113,133,0.5)}
+
+  @keyframes pulse-ring{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.6);opacity:0}}
+
+  /* Responsive */
+  @media(max-width:900px){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}#panel{max-height:38vh}}
+</style>
+</head>
+
+<body>
+<div id="panel">
+  <div class="panel-header">
+    <h1>🗺️ Route Planner</h1>
+    <p>Real-World Map · Dijkstra · MST</p>
+  </div>
+  <div class="panel-body">
+
+    <!-- Mode -->
+    <div class="section">
+      <div class="section-title">Mode</div>
+      <div class="mode-grid">
+        <button class="mode-btn active" id="mode-add-node" onclick="setMode('add-node')"><span class="mi">📍</span>Add Location</button>
+        <button class="mode-btn" id="mode-add-edge" onclick="setMode('add-edge')"><span class="mi">🔗</span>Add Route</button>
+        <button class="mode-btn" id="mode-move" onclick="setMode('move')"><span class="mi">✋</span>Move Pin</button>
+        <button class="mode-btn" id="mode-delete" onclick="setMode('delete')"><span class="mi">🗑️</span>Delete</button>
+      </div>
+      <div class="input-group" style="margin-top:.5rem">
+        <input type="checkbox" id="auto-distance" checked>
+        <label for="auto-distance" style="min-width:auto;font-size:.68rem">Auto-calculate distance (GPS)</label>
+      </div>
+    </div>
+    <hr class="sep">
+
+    <!-- Algorithm -->
+    <div class="section">
+      <div class="section-title">Algorithm</div>
+      <select id="algo-select">
+        <option value="dijkstra">🧭 Dijkstra — Shortest Path</option>
+        <option value="prim">🌿 Prim — Minimum Spanning Tree</option>
+        <option value="kruskal">⚡ Kruskal — Minimum Spanning Tree</option>
+      </select>
+      <div class="input-group" style="margin-top:.5rem" id="path-select-group">
+        <label>From</label>
+        <select id="start-node" style="flex:1"><option value="">—</option></select>
+        <label>To</label>
+        <select id="end-node" style="flex:1"><option value="">—</option></select>
+      </div>
+      <div class="btn-row" style="margin-top:.5rem">
+        <button class="btn btn-primary" id="run-algo">▶ Run</button>
+        <button class="btn" id="reset-algo">⟲ Reset</button>
+      </div>
+    </div>
+    <hr class="sep">
+
+    <!-- Speed -->
+    <div class="section">
+      <div class="section-title">Speed</div>
+      <input type="range" id="speed" min="1" max="5" value="3" style="width:100%">
+    </div>
+    <hr class="sep">
+
+    <!-- Stats -->
+    <div class="section">
+      <div class="section-title">Statistics</div>
+      <div class="stat-grid">
+        <div class="stat-card"><div class="sl">Locations</div><div class="sv" id="stat-nodes">0</div></div>
+        <div class="stat-card"><div class="sl">Routes</div><div class="sv em" id="stat-edges">0</div></div>
+        <div class="stat-card"><div class="sl">Result</div><div class="sv am" id="stat-result">—</div></div>
+        <div class="stat-card"><div class="sl">Path</div><div class="sv" id="stat-path" style="font-size:.65rem;word-break:break-all">—</div></div>
+      </div>
+    </div>
+    <hr class="sep">
+
+    <!-- Routes list -->
+    <div class="section">
+      <div class="section-title">Routes</div>
+      <div class="edge-list" id="edge-list">
+        <div style="color:var(--text3);font-size:.65rem;text-align:center;padding:.8rem">No routes yet</div>
+      </div>
+    </div>
+    <hr class="sep">
+
+    <!-- Actions -->
+    <div class="section">
+      <div class="section-title">Actions</div>
+      <div class="btn-row">
+        <button class="btn" onclick="clearAll()">🗑️ Clear All</button>
+        <button class="btn" onclick="loadSample()">📋 Sample Map</button>
+        <button class="btn" onclick="fitAll()">⊡ Fit View</button>
+      </div>
+    </div>
+    <hr class="sep">
+
+    <!-- Log -->
+    <div class="section">
+      <div class="section-title">Algorithm Log</div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MAP -->
+<div id="map-wrap">
+  <div id="map-toolbar">
+    <button class="tb active" id="tb-add-node" onclick="setMode('add-node')">📍 Location</button>
+    <button class="tb" id="tb-add-edge" onclick="setMode('add-edge')">🔗 Route</button>
+    <div class="tb-sep"></div>
+    <button class="tb" id="tb-move" onclick="setMode('move')">✋ Move</button>
+    <button class="tb" id="tb-delete" onclick="setMode('delete')">🗑️ Delete</button>
+  </div>
+
+  <div id="tile-selector">
+    <button class="tile-btn active" data-tile="dark" onclick="setTileLayer('dark')">🌙 Dark</button>
+    <button class="tile-btn" data-tile="streets" onclick="setTileLayer('streets')">🗺️ Streets</button>
+    <button class="tile-btn" data-tile="satellite" onclick="setTileLayer('satellite')">🛰️ Satellite</button>
+    <button class="tile-btn" data-tile="topo" onclick="setTileLayer('topo')">🏔️ Terrain</button>
+  </div>
+
+  <div id="map"></div>
+
+  <div id="status-bar">
+    <span id="status-text">Click on the map to add a location</span>
+    <span class="hint">Right-click = context menu</span>
+  </div>
+
+  <!-- Popups -->
+  <div class="weight-popup" id="weight-popup">
+    <h3>Set Route Distance</h3>
+    <div class="input-group">
+      <label>km</label>
+      <input type="number" id="weight-input" min="1" max="99999" value="100">
+    </div>
+    <div class="popup-row">
+      <button class="btn btn-primary" onclick="confirmEdge()">✓ Add</button>
+      <button class="btn" onclick="cancelEdge()">Cancel</button>
+    </div>
+  </div>
+  <div class="name-popup" id="name-popup">
+    <h3>Name this Location</h3>
+    <div class="input-group">
+      <input type="text" id="name-input" maxlength="16" placeholder="e.g. Mumbai">
+    </div>
+    <div class="popup-row">
+      <button class="btn btn-primary" onclick="confirmNodeName()">✓ Place</button>
+      <button class="btn" onclick="cancelNodeName()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==========================================================
+   TILE LAYERS
+   ========================================================== */
+const tileLayers = {
+  dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OSM</a> © <a href="https://carto.com/">CARTO</a>',
+    maxZoom: 19
+  }),
+  streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19
+  }),
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: '© Esri',
+    maxZoom: 18
+  }),
+  topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenTopoMap',
+    maxZoom: 17
+  })
+};
+
+let currentTile = 'dark';
+
+// Theme-aware colors per tile layer
+const tileTheme = {
+  dark:      { edge: '#38bdf8', edgeW: 3, edgeOp: 0.55, dash: '8 6',
+               result: '#fbbf24', resultMST: '#34d399',
+               ttBg: 'rgba(14,21,32,0.85)', ttBorder: 'rgba(56,189,248,0.25)', ttColor: '#fbbf24',
+               labelShadow: '0 1px 4px rgba(0,0,0,0.8)' },
+  streets:   { edge: '#1e40af', edgeW: 3.5, edgeOp: 0.7, dash: '10 6',
+               result: '#dc2626', resultMST: '#15803d',
+               ttBg: 'rgba(255,255,255,0.92)', ttBorder: 'rgba(30,64,175,0.3)', ttColor: '#1e40af',
+               labelShadow: '0 1px 3px rgba(255,255,255,0.9)' },
+  satellite: { edge: '#22d3ee', edgeW: 3, edgeOp: 0.75, dash: '8 6',
+               result: '#f59e0b', resultMST: '#4ade80',
+               ttBg: 'rgba(0,0,0,0.75)', ttBorder: 'rgba(34,211,238,0.4)', ttColor: '#22d3ee',
+               labelShadow: '0 1px 4px rgba(0,0,0,0.9)' },
+  topo:      { edge: '#7c3aed', edgeW: 3.5, edgeOp: 0.7, dash: '10 6',
+               result: '#dc2626', resultMST: '#15803d',
+               ttBg: 'rgba(255,255,255,0.9)', ttBorder: 'rgba(124,58,237,0.3)', ttColor: '#7c3aed',
+               labelShadow: '0 1px 3px rgba(255,255,255,0.9)' },
+};
+
+function getTheme() { return tileTheme[currentTile] || tileTheme.dark; }
+
+/* ==========================================================
+   MAP INIT
+   ========================================================== */
+const map = L.map('map', {
+  center: [22.5, 78.5],   // India center
+  zoom: 5,
+  zoomControl: true,
+  attributionControl: true
+});
+tileLayers.dark.addTo(map);
+
+// Inject tooltip style element (dynamically updated per theme)
+const tooltipStyle = document.createElement('style');
+document.head.appendChild(tooltipStyle);
+
+function setTileLayer(name) {
+  map.removeLayer(tileLayers[currentTile]);
+  tileLayers[name].addTo(map);
+  currentTile = name;
+  document.querySelectorAll('.tile-btn').forEach(b => b.classList.remove('active'));
+  const activeBtn = document.querySelector(`.tile-btn[data-tile="${name}"]`);
+  if (activeBtn) activeBtn.classList.add('active');
+  // Re-style all edges for the new theme
+  applyThemeToEdges();
+  applyThemeToTooltips();
+}
+
+function applyThemeToEdges() {
+  const t = getTheme();
+  edges.forEach(e => {
+    e.line.setStyle({ color: t.edge, weight: t.edgeW, opacity: t.edgeOp, dashArray: t.dash });
+  });
+  // Re-style result lines too
+  resultLines.forEach(rl => {
+    const isGreen = rl.options._mst;
+    rl.setStyle({ color: isGreen ? t.resultMST : t.result, weight: 6, opacity: 0.9 });
+  });
+}
+
+function applyThemeToTooltips() {
+  const t = getTheme();
+  const isLight = (currentTile === 'streets' || currentTile === 'topo');
+  tooltipStyle.textContent = `
+    .edge-tooltip {
+      background: ${t.ttBg} !important;
+      border: 1px solid ${t.ttBorder} !important;
+      color: ${t.ttColor} !important;
+      font-family: 'JetBrains Mono', monospace !important;
+      font-size: 10px !important;
+      font-weight: 700 !important;
+      padding: 2px 7px !important;
+      border-radius: 4px !important;
+      box-shadow: 0 2px 8px rgba(0,0,0,${isLight ? '0.15' : '0.4'}) !important;
+    }
+    .edge-tooltip::before { display: none !important; }
+    .leaflet-tooltip-top:before, .leaflet-tooltip-bottom:before,
+    .leaflet-tooltip-left:before, .leaflet-tooltip-right:before { display: none !important; }
+    .pin-label { text-shadow: ${t.labelShadow}; color: ${isLight ? '#1e293b' : '#fff'} !important; }
+  `;
+}
+
+/* ==========================================================
+   STATE
+   ========================================================== */
+let nodes = [];       // {lat, lng, label, marker, id}
+let edges = [];       // {a, b, w, line, id}
+let nextId = 0;
+
+let mode = 'add-node';
+let selectedNodeA = -1;
+let isRunning = false;
+
+let resultLines = [];   // Leaflet polylines for result
+let resultPath = [];    // node indices
+
+// Pending
+let pendingLat = 0, pendingLng = 0;
+let pendingEdgeA = -1, pendingEdgeB = -1;
+
+/* ==========================================================
+   UI REFS
+   ========================================================== */
+const algoSelect  = document.getElementById('algo-select');
+const startSel    = document.getElementById('start-node');
+const endSel      = document.getElementById('end-node');
+const pathGroup   = document.getElementById('path-select-group');
+const runBtn      = document.getElementById('run-algo');
+const resetBtn    = document.getElementById('reset-algo');
+const speedSlider = document.getElementById('speed');
+const logEl       = document.getElementById('log');
+const statNodes   = document.getElementById('stat-nodes');
+const statEdges   = document.getElementById('stat-edges');
+const statResult  = document.getElementById('stat-result');
+const statPath    = document.getElementById('stat-path');
+const edgeListEl  = document.getElementById('edge-list');
+const statusText  = document.getElementById('status-text');
+const weightPopup = document.getElementById('weight-popup');
+const weightInput = document.getElementById('weight-input');
+const namePopup   = document.getElementById('name-popup');
+const nameInput   = document.getElementById('name-input');
+
+/* ==========================================================
+   HELPERS
+   ========================================================== */
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function getDelay() { return [600,380,220,120,50][Number(speedSlider.value)-1]; }
+function log(msg, type='step') {
+  const d = document.createElement('div');
+  d.className = 'lg-' + type;
+  d.innerHTML = msg;
+  logEl.appendChild(d);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function clearLog() { logEl.innerHTML = ''; }
+function setRunning(f) { isRunning = f; runBtn.disabled = f; resetBtn.disabled = f; }
+
+function updateStats() {
+  statNodes.textContent = nodes.length;
+  statEdges.textContent = edges.length;
+}
+
+function updateSelectors() {
+  const v1 = startSel.value, v2 = endSel.value;
+  startSel.innerHTML = '<option value="">— Select —</option>';
+  endSel.innerHTML = '<option value="">— Select —</option>';
+  nodes.forEach((n, i) => {
+    startSel.innerHTML += `<option value="${i}">${n.label}</option>`;
+    endSel.innerHTML += `<option value="${i}">${n.label}</option>`;
+  });
+  startSel.value = v1; endSel.value = v2;
+}
+
+function updateEdgeList() {
+  if (!edges.length) { edgeListEl.innerHTML = '<div style="color:var(--text3);font-size:.65rem;text-align:center;padding:.8rem">No routes yet</div>'; return; }
+  edgeListEl.innerHTML = '';
+  edges.forEach((e, i) => {
+    const d = document.createElement('div');
+    d.className = 'edge-item';
+    d.innerHTML = `<div><span class="en">${nodes[e.a].label} ↔ ${nodes[e.b].label}</span><span class="ew">${e.w} km</span></div><button class="ed" onclick="deleteEdge(${i})" title="Delete">✕</button>`;
+    edgeListEl.appendChild(d);
+  });
+}
+
+/* ==========================================================
+   CUSTOM PIN ICON
+   ========================================================== */
+function createPinIcon(label, pinClass = 'pin-default') {
+  return L.divIcon({
+    className: '',
+    html: `<div class="custom-pin ${pinClass}">
+      <div class="pin-body"></div>
+      ${pinClass === 'pin-start' || pinClass === 'pin-end' ? '<div class="pin-pulse"></div>' : ''}
+      <div class="pin-label">${label}</div>
+    </div>`,
+    iconSize: [28, 42],
+    iconAnchor: [14, 36],
+    popupAnchor: [0, -36]
+  });
+}
+
+function updateMarkerIcon(idx) {
+  const n = nodes[idx];
+  let pinClass = 'pin-default';
+  if (mode === 'add-edge' && selectedNodeA === idx) pinClass = 'pin-selected';
+  if (resultPath.length > 0) {
+    if (resultPath[0] === idx) pinClass = 'pin-start';
+    else if (resultPath[resultPath.length - 1] === idx) pinClass = 'pin-end';
+    else if (resultPath.includes(idx)) pinClass = 'pin-path';
+  }
+  n.marker.setIcon(createPinIcon(n.label, pinClass));
+}
+
+function updateAllMarkers() {
+  nodes.forEach((_, i) => updateMarkerIcon(i));
+}
+
+/* ==========================================================
+   NODE & EDGE CRUD
+   ========================================================== */
+function addNode(lat, lng, label) {
+  const marker = L.marker([lat, lng], {
+    icon: createPinIcon(label),
+    draggable: mode === 'move'
+  }).addTo(map);
+
+  const idx = nodes.length;
+  nodes.push({ lat, lng, label, marker, id: nextId++ });
+
+  marker.on('click', () => onMarkerClick(idx));
+  marker.on('dragend', () => {
+    const pos = marker.getLatLng();
+    nodes[idx].lat = pos.lat;
+    nodes[idx].lng = pos.lng;
+    redrawEdges();
+  });
+
+  updateStats(); updateSelectors(); updateEdgeList();
+  return idx;
+}
+
+function deleteNode(idx) {
+  map.removeLayer(nodes[idx].marker);
+  // Remove connected edges
+  for (let i = edges.length - 1; i >= 0; i--) {
+    if (edges[i].a === idx || edges[i].b === idx) {
+      map.removeLayer(edges[i].line);
+      edges.splice(i, 1);
+    }
+  }
+  nodes.splice(idx, 1);
+  // Fix edge indices
+  edges.forEach(e => { if (e.a > idx) e.a--; if (e.b > idx) e.b--; });
+  // Rebind marker click events
+  nodes.forEach((n, i) => {
+    n.marker.off('click');
+    n.marker.on('click', () => onMarkerClick(i));
+  });
+  selectedNodeA = -1;
+  clearResults();
+  updateStats(); updateSelectors(); updateEdgeList();
+}
+
+function addEdge(a, b, w) {
+  const exists = edges.some(e => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+  if (exists || a === b) return false;
+
+  const t = getTheme();
+  const line = L.polyline(
+    [[nodes[a].lat, nodes[a].lng], [nodes[b].lat, nodes[b].lng]],
+    { color: t.edge, weight: t.edgeW, opacity: t.edgeOp, dashArray: t.dash }
+  ).addTo(map);
+
+  // Add distance label
+  const mid = [(nodes[a].lat + nodes[b].lat) / 2, (nodes[a].lng + nodes[b].lng) / 2];
+  const tooltip = L.tooltip({
+    permanent: true, direction: 'center', className: 'edge-tooltip',
+    offset: [0, 0]
+  }).setContent(`${w} km`);
+  line.bindTooltip(tooltip);
+
+  const edgeIdx = edges.length;
+  edges.push({ a, b, w, line, id: nextId++ });
+
+  line.on('click', () => {
+    if (mode === 'delete') {
+      log(`✕ Deleted route ${nodes[a].label} ↔ ${nodes[b].label}`, 'skip');
+      deleteEdge(edgeIdx);
+    }
+  });
+
+  updateStats(); updateEdgeList();
+  return true;
+}
+
+function deleteEdge(idx) {
+  if (idx >= edges.length) return;
+  map.removeLayer(edges[idx].line);
+  edges.splice(idx, 1);
+  // Rebind edge click events
+  edges.forEach((e, i) => {
+    e.line.off('click');
+    e.line.on('click', () => {
+      if (mode === 'delete') {
+        log(`✕ Deleted route ${nodes[e.a].label} ↔ ${nodes[e.b].label}`, 'skip');
+        deleteEdge(i);
+      }
+    });
+  });
+  clearResults();
+  updateStats(); updateEdgeList();
+}
+
+function redrawEdges() {
+  edges.forEach(e => {
+    e.line.setLatLngs([[nodes[e.a].lat, nodes[e.a].lng], [nodes[e.b].lat, nodes[e.b].lng]]);
+  });
+}
+
+function clearResults() {
+  resultLines.forEach(l => map.removeLayer(l));
+  resultLines = [];
+  resultPath = [];
+  // Reset edge styles
+  const t = getTheme();
+  edges.forEach(e => {
+    e.line.setStyle({ color: t.edge, weight: t.edgeW, opacity: t.edgeOp, dashArray: t.dash });
+  });
+  updateAllMarkers();
+}
+
+function clearAll() {
+  nodes.forEach(n => map.removeLayer(n.marker));
+  edges.forEach(e => map.removeLayer(e.line));
+  clearResults();
+  nodes = []; edges = []; selectedNodeA = -1; nextId = 0;
+  clearLog();
+  statResult.textContent = '—'; statPath.textContent = '—';
+  updateStats(); updateSelectors(); updateEdgeList();
+}
+
+function fitAll() {
+  if (!nodes.length) return;
+  const bounds = L.latLngBounds(nodes.map(n => [n.lat, n.lng]));
+  map.fitBounds(bounds.pad(0.15));
+}
+
+/* ==========================================================
+   SAMPLE DATA (Indian Cities)
+   ========================================================== */
+function loadSample() {
+  clearAll();
+  const cities = [
+    { lat: 28.6139, lng: 77.2090, label: 'Delhi' },
+    { lat: 26.8467, lng: 80.9462, label: 'Lucknow' },
+    { lat: 25.5941, lng: 85.1376, label: 'Patna' },
+    { lat: 26.9124, lng: 75.7873, label: 'Jaipur' },
+    { lat: 27.1767, lng: 78.0081, label: 'Agra' },
+    { lat: 25.3176, lng: 82.9739, label: 'Varanasi' },
+    { lat: 19.0760, lng: 72.8777, label: 'Mumbai' },
+    { lat: 23.2599, lng: 77.4126, label: 'Bhopal' },
+    { lat: 22.5726, lng: 88.3639, label: 'Kolkata' },
+    { lat: 12.9716, lng: 77.5946, label: 'Bangalore' },
+    { lat: 17.3850, lng: 78.4867, label: 'Hyderabad' },
+    { lat: 13.0827, lng: 80.2707, label: 'Chennai' },
+  ];
+  cities.forEach(c => addNode(c.lat, c.lng, c.label));
+
+  const routes = [
+    [0,1,550],[0,3,280],[0,4,230],
+    [1,2,530],[1,5,320],
+    [2,5,270],[2,8,560],
+    [3,4,240],[3,6,1150],
+    [4,5,590],[4,7,510],
+    [5,8,680],
+    [6,7,780],[6,9,980],
+    [7,10,700],
+    [8,11,1660],
+    [9,10,570],[9,11,350],
+    [10,11,630],
+  ];
+  routes.forEach(([a,b,w]) => addEdge(a, b, w));
+
+  fitAll();
+  log('✓ Indian cities loaded with real coordinates!', 'add');
+}
+
+/* ==========================================================
+   MODE
+   ========================================================== */
+function setMode(m) {
+  mode = m;
+  selectedNodeA = -1;
+
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tb').forEach(b => b.classList.remove('active'));
+
+  const modeMap = {
+    'add-node': ['mode-add-node','tb-add-node'],
+    'add-edge': ['mode-add-edge','tb-add-edge'],
+    'move': ['mode-move','tb-move'],
+    'delete': ['mode-delete','tb-delete'],
+  };
+  (modeMap[m]||[]).forEach(id => document.getElementById(id)?.classList.add('active'));
+
+  // Update marker draggable
+  nodes.forEach(n => {
+    if (m === 'move') n.marker.dragging.enable();
+    else n.marker.dragging.disable();
+  });
+
+  // Map cursor
+  const el = document.getElementById('map');
+  el.style.cursor = { 'add-node':'crosshair', 'add-edge':'pointer', 'move':'grab', 'delete':'pointer' }[m] || '';
+
+  const statusMap = {
+    'add-node': 'Click on the map to place a new location',
+    'add-edge': 'Click a location to start, then click another to connect',
+    'move': 'Drag location pins to reposition them',
+    'delete': 'Click a location or route to delete',
+  };
+  statusText.textContent = statusMap[m] || '';
+  updateAllMarkers();
+}
+
+/* ==========================================================
+   MAP EVENTS
+   ========================================================== */
+map.on('click', (ev) => {
+  if (isRunning) return;
+  if (mode === 'add-node') {
+    pendingLat = ev.latlng.lat;
+    pendingLng = ev.latlng.lng;
+    showNamePopup(ev.containerPoint.x, ev.containerPoint.y);
+  }
+});
+
+function onMarkerClick(idx) {
+  if (isRunning) return;
+
+  if (mode === 'delete') {
+    log(`✕ Deleted ${nodes[idx].label}`, 'skip');
+    deleteNode(idx);
+    return;
+  }
+
+  if (mode === 'add-edge') {
+    if (selectedNodeA < 0) {
+      selectedNodeA = idx;
+      updateAllMarkers();
+      statusText.textContent = `Selected ${nodes[idx].label} — click another to connect`;
+    } else {
+      if (idx === selectedNodeA) { selectedNodeA = -1; updateAllMarkers(); return; }
+      const exists = edges.some(e => (e.a===selectedNodeA && e.b===idx) || (e.a===idx && e.b===selectedNodeA));
+      if (exists) { statusText.textContent = 'Route already exists!'; selectedNodeA = -1; updateAllMarkers(); return; }
+
+      const a = selectedNodeA, b = idx;
+      const dist = haversine(nodes[a].lat, nodes[a].lng, nodes[b].lat, nodes[b].lng);
+
+      const autoChk = document.getElementById('auto-distance');
+      if (autoChk && autoChk.checked) {
+        // Auto-add with GPS distance
+        addEdge(a, b, dist);
+        log(`✓ Route: ${nodes[a].label} ↔ ${nodes[b].label} — <strong>${dist} km</strong> (auto GPS)`, 'add');
+        showToast(`${nodes[a].label} ↔ ${nodes[b].label} — ${dist} km`);
+        selectedNodeA = -1;
+        updateAllMarkers();
+        statusText.textContent = 'Click a location to start another route';
+      } else {
+        // Manual: show popup
+        pendingEdgeA = a;
+        pendingEdgeB = b;
+        weightInput.value = dist;
+        const pt = map.latLngToContainerPoint([nodes[idx].lat, nodes[idx].lng]);
+        showWeightPopup(pt.x, pt.y);
+      }
+    }
+  }
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+}
+
+// Toast notification
+function showToast(msg) {
+  let toast = document.getElementById('toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'toast';
+    toast.style.cssText = `position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:9999;
+      background:rgba(52,211,153,0.15);backdrop-filter:blur(12px);
+      border:1px solid rgba(52,211,153,0.4);border-radius:10px;
+      padding:0.55rem 1.2rem;font-family:var(--sans);font-size:0.75rem;font-weight:600;
+      color:#34d399;box-shadow:0 4px 24px rgba(0,0,0,0.4);opacity:0;
+      transition:opacity 0.3s,transform 0.3s;pointer-events:none`;
+    document.body.appendChild(toast);
+  }
+  toast.textContent = '✓ ' + msg;
+  toast.style.opacity = '1';
+  toast.style.transform = 'translateX(-50%) translateY(0)';
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(-50%) translateY(-8px)';
+  }, 2500);
+}
+
+/* ==========================================================
+   POPUPS
+   ========================================================== */
+function showWeightPopup(x, y) {
+  const wrap = document.getElementById('map-wrap');
+  const rect = wrap.getBoundingClientRect();
+  weightPopup.style.left = Math.min(x, rect.width - 230) + 'px';
+  weightPopup.style.top = Math.min(y, rect.height - 100) + 'px';
+  weightPopup.style.display = 'block';
+  weightInput.focus(); weightInput.select();
+}
+function confirmEdge() {
+  const w = parseInt(weightInput.value) || 100;
+  if (pendingEdgeA >= 0 && pendingEdgeB >= 0) {
+    addEdge(pendingEdgeA, pendingEdgeB, w);
+    log(`✓ Route: ${nodes[pendingEdgeA].label} ↔ ${nodes[pendingEdgeB].label} (${w} km)`, 'add');
+  }
+  weightPopup.style.display = 'none';
+  selectedNodeA = -1; pendingEdgeA = -1; pendingEdgeB = -1;
+  statusText.textContent = 'Click a location to start a route';
+  updateAllMarkers();
+}
+function cancelEdge() {
+  weightPopup.style.display = 'none';
+  selectedNodeA = -1; pendingEdgeA = -1; pendingEdgeB = -1;
+  updateAllMarkers();
+}
+
+function showNamePopup(x, y) {
+  const wrap = document.getElementById('map-wrap');
+  const rect = wrap.getBoundingClientRect();
+  namePopup.style.left = Math.min(x, rect.width - 220) + 'px';
+  namePopup.style.top = Math.min(y, rect.height - 90) + 'px';
+  namePopup.style.display = 'block';
+  nameInput.value = '';
+  nameInput.placeholder = 'City ' + (nodes.length + 1);
+  nameInput.focus();
+}
+function confirmNodeName() {
+  const name = nameInput.value.trim() || ('City ' + (nodes.length + 1));
+  addNode(pendingLat, pendingLng, name);
+  log(`✓ Added: ${name} (${pendingLat.toFixed(4)}, ${pendingLng.toFixed(4)})`, 'add');
+  namePopup.style.display = 'none';
+}
+function cancelNodeName() { namePopup.style.display = 'none'; }
+
+weightInput.addEventListener('keydown', ev => { if (ev.key==='Enter') confirmEdge(); if (ev.key==='Escape') cancelEdge(); });
+nameInput.addEventListener('keydown', ev => { if (ev.key==='Enter') confirmNodeName(); if (ev.key==='Escape') cancelNodeName(); });
+
+/* ==========================================================
+   ALGORITHMS
+   ========================================================== */
+function buildAdj() {
+  const adj = Array.from({length: nodes.length}, () => []);
+  edges.forEach(e => {
+    adj[e.a].push({to: e.b, w: e.w, edge: e});
+    adj[e.b].push({to: e.a, w: e.w, edge: e});
+  });
+  return adj;
+}
+
+// Highlight an edge
+function highlightEdge(edge, color='#fbbf24', weight=6, isMST=false) {
+  const t = getTheme();
+  const finalColor = color === '#fbbf24' ? t.result : (color === '#34d399' ? t.resultMST : color);
+  const rl = L.polyline(
+    [[nodes[edge.a].lat, nodes[edge.a].lng], [nodes[edge.b].lat, nodes[edge.b].lng]],
+    { color: finalColor, weight, opacity: 0.9, lineCap: 'round', _mst: isMST }
+  ).addTo(map);
+  resultLines.push(rl);
+  return rl;
+}
+
+// Candidate edge (dashed)
+function showCandidate(edge) {
+  const t = getTheme();
+  return L.polyline(
+    [[nodes[edge.a].lat, nodes[edge.a].lng], [nodes[edge.b].lat, nodes[edge.b].lng]],
+    { color: t.result, weight: 4, opacity: 0.5, dashArray: '10 8' }
+  ).addTo(map);
+}
+
+// ---- DIJKSTRA ----
+async function dijkstraAlgorithm(start, end) {
+  const n = nodes.length;
+  const adj = buildAdj();
+  const dist = new Array(n).fill(Infinity);
+  const prev = new Array(n).fill(-1);
+  const prevEdge = new Array(n).fill(null);
+  const visited = new Array(n).fill(false);
+  dist[start] = 0;
+
+  log(`🧭 Dijkstra: ${nodes[start].label} → ${nodes[end].label}`, 'step');
+
+  for (let iter = 0; iter < n; iter++) {
+    let u = -1, best = Infinity;
+    for (let v = 0; v < n; v++) {
+      if (!visited[v] && dist[v] < best) { best = dist[v]; u = v; }
+    }
+    if (u === -1 || u === end) break;
+    visited[u] = true;
+
+    log(`  Visiting <strong>${nodes[u].label}</strong> (dist: ${dist[u]} km)`, 'step');
+    updateMarkerIcon(u);
+
+    for (const {to, w, edge} of adj[u]) {
+      if (visited[to]) continue;
+      const nd = dist[u] + w;
+      if (nd < dist[to]) {
+        dist[to] = nd;
+        prev[to] = u;
+        prevEdge[to] = edge;
+        log(`    → ${nodes[to].label}: ${nd} km`, 'add');
+      }
+    }
+
+    // Animate explored
+    resultPath = [];
+    for (let v = 0; v < n; v++) { if (visited[v]) resultPath.push(v); }
+    updateAllMarkers();
+    await sleep(getDelay());
+  }
+
+  if (dist[end] === Infinity) {
+    log('✕ No path found!', 'skip');
+    statResult.textContent = '∞'; statPath.textContent = 'No path';
+    return;
+  }
+
+  // Reconstruct
+  const path = [];
+  let cur = end;
+  while (cur !== -1) { path.unshift(cur); cur = prev[cur]; }
+
+  // Clear previous highlights
+  resultLines.forEach(l => map.removeLayer(l));
+  resultLines = [];
+
+  // Highlight path edges
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i], b = path[i+1];
+    const e = edges.find(e => (e.a===a && e.b===b) || (e.a===b && e.b===a));
+    if (e) highlightEdge(e, '#fbbf24', 6);
+  }
+
+  resultPath = path;
+  updateAllMarkers();
+
+  log(`✓ Shortest: <strong>${dist[end]} km</strong>`, 'done');
+  log(`  ${path.map(i => nodes[i].label).join(' → ')}`, 'path');
+  statResult.textContent = dist[end] + ' km';
+  statPath.textContent = path.map(i => nodes[i].label).join(' → ');
+}
+
+// ---- PRIM ----
+async function primAlgorithm() {
+  const n = nodes.length;
+  const adj = buildAdj();
+  const inMST = new Array(n).fill(false);
+  const minEdge = new Array(n).fill(Infinity);
+  const from = new Array(n).fill(-1);
+  const fromEdge = new Array(n).fill(null);
+
+  inMST[0] = true;
+  resultPath = [0];
+
+  adj[0].forEach(({to, w, edge}) => { if (w < minEdge[to]) { minEdge[to] = w; from[to] = 0; fromEdge[to] = edge; }});
+
+  log(`🌿 Prim: starting from ${nodes[0].label}`, 'step');
+  updateAllMarkers();
+  await sleep(getDelay());
+
+  let total = 0;
+  for (let step = 1; step < n; step++) {
+    let best = -1, bestW = Infinity;
+    for (let v = 0; v < n; v++) {
+      if (!inMST[v] && minEdge[v] < bestW) { bestW = minEdge[v]; best = v; }
+    }
+    if (best === -1) break;
+
+    inMST[best] = true;
+    resultPath.push(best);
+    total += bestW;
+
+    if (fromEdge[best]) highlightEdge(fromEdge[best], '#34d399', 5, true);
+
+    log(`  + ${nodes[from[best]].label} → ${nodes[best].label} (${bestW} km)`, 'add');
+    updateAllMarkers();
+    await sleep(getDelay());
+
+    adj[best].forEach(({to, w, edge}) => {
+      if (!inMST[to] && w < minEdge[to]) { minEdge[to] = w; from[to] = best; fromEdge[to] = edge; }
+    });
+  }
+
+  log(`✓ MST: <strong>${total} km</strong>`, 'done');
+  statResult.textContent = total + ' km'; statPath.textContent = 'MST';
+}
+
+// ---- KRUSKAL ----
+class UnionFind {
+  constructor(n) { this.p = [...Array(n).keys()]; this.r = new Array(n).fill(0); }
+  find(x) { return this.p[x]===x ? x : this.p[x]=this.find(this.p[x]); }
+  union(a,b) {
+    let ra=this.find(a), rb=this.find(b);
+    if (ra===rb) return false;
+    if (this.r[ra]<this.r[rb]) [ra,rb]=[rb,ra];
+    this.p[rb]=ra;
+    if (this.r[ra]===this.r[rb]) this.r[ra]++;
+    return true;
+  }
+}
+
+async function kruskalAlgorithm() {
+  const n = nodes.length;
+  const sorted = [...edges].sort((a,b) => a.w - b.w);
+  const uf = new UnionFind(n);
+  let mstCount = 0, total = 0;
+
+  log(`⚡ Kruskal: sorting ${edges.length} edges…`, 'step');
+  await sleep(getDelay());
+
+  for (const e of sorted) {
+    if (mstCount >= n - 1) break;
+
+    log(`  ${nodes[e.a].label} ↔ ${nodes[e.b].label} (${e.w} km)`, 'step');
+
+    const cand = showCandidate(e);
+    await sleep(getDelay());
+    map.removeLayer(cand);
+
+    if (uf.union(e.a, e.b)) {
+      highlightEdge(e, '#34d399', 5, true);
+      mstCount++; total += e.w;
+      log(`    ✓ Added`, 'add');
+      const pathNodes = new Set();
+      edges.forEach(re => { /* collect MST nodes via result lines */ });
+      resultPath = [...new Set(resultLines.flatMap(() => []))];
+    } else {
+      log(`    ✕ Cycle — skipped`, 'skip');
+    }
+    await sleep(getDelay() * 0.5);
+  }
+
+  log(`✓ Kruskal: <strong>${total} km</strong>`, 'done');
+  statResult.textContent = total + ' km'; statPath.textContent = 'MST';
+}
+
+/* ==========================================================
+   UI BINDINGS
+   ========================================================== */
+algoSelect.addEventListener('change', () => {
+  pathGroup.style.display = algoSelect.value === 'dijkstra' ? 'flex' : 'none';
+});
+
+runBtn.addEventListener('click', async () => {
+  if (isRunning) return;
+  if (nodes.length < 2) { log('Need at least 2 locations!', 'skip'); return; }
+  if (edges.length < 1) { log('Need at least 1 route!', 'skip'); return; }
+
+  setRunning(true);
+  clearLog();
+  clearResults();
+  statResult.textContent = '…'; statPath.textContent = '…';
+
+  try {
+    const algo = algoSelect.value;
+    if (algo === 'dijkstra') {
+      const s = parseInt(startSel.value), e = parseInt(endSel.value);
+      if (isNaN(s)||isNaN(e)) { log('Select start and end!', 'skip'); setRunning(false); return; }
+      if (s===e) { log('Start ≠ End!', 'skip'); setRunning(false); return; }
+      await dijkstraAlgorithm(s, e);
+    } else if (algo === 'prim') {
+      await primAlgorithm();
+    } else {
+      await kruskalAlgorithm();
+    }
+  } catch(err) { log('Error: ' + err.message, 'skip'); }
+  setRunning(false);
+});
+
+resetBtn.addEventListener('click', () => {
+  clearResults(); clearLog();
+  statResult.textContent = '—'; statPath.textContent = '—';
+});
+
+/* Tooltip styles are now dynamically managed by applyThemeToTooltips() */
+applyThemeToTooltips();
+
+/* ==========================================================
+   INIT
+   ========================================================== */
+setMode('add-node');
+log('🗺️ Real-world map ready! Click to add locations.', 'done');
+</script>
+</body>
+</html>
